@@ -120,23 +120,25 @@ function simulate(){
     const ch = r.ch;
     if (r.k === 'in'){ bal[ch] += r.usd; out.push({type: 'in', r: r, after: bal[ch]}); }
     else {
+      const via = []; let short = 0;
       if (FUND[ch] && bal[ch] < r.usd - 0.5){
         let need = r.usd - bal[ch];
         if (ch === 'Mono' && bal['ФОП'] > 0.5){
           const t = Math.min(need, bal['ФОП']);
-          bal['ФОП'] -= t; bal[ch] += t; need -= t;
+          bal['ФОП'] -= t; bal[ch] += t; need -= t; via.push('ФОП');
           out.push({type: 'xfer', from: 'ФОП', month: r.month, day: r.day, to: ch, amount: t, afterFrom: bal['ФОП']});
         }
         if (need > 0.5){
-          bal.Payoneer -= need; bal[ch] += need;
+          bal.Payoneer -= need; bal[ch] += need; via.push('Payoneer');
           out.push({type: 'xfer', from: 'Payoneer', month: r.month, day: r.day, to: ch, amount: need, afterFrom: bal.Payoneer});
         }
-        if (bal.Payoneer < -0.5){ problems.push({month: r.month, day: r.day, text: 'Payoneer: не хватает ' + usd(-bal.Payoneer) + ' на перевод в ' + ch}); bal.Payoneer = 0; }
+        if (bal.Payoneer < -0.5){ problems.push({month: r.month, day: r.day, text: 'Payoneer: не хватает ' + usd(-bal.Payoneer) + ' на перевод в ' + ch}); short += -bal.Payoneer; bal.Payoneer = 0; }
       }
       bal[ch] -= r.usd;
       let bad = false;
-      if (bal[ch] < -0.5){ bad = true; problems.push({month: r.month, day: r.day, text: ch + ': не хватает ' + usd(-bal[ch]) + ' на «' + r.x.name + '»'}); bal[ch] = 0; }
-      out.push({type: 'out', r: r, after: bal[ch], bad: bad});
+      if (bal[ch] < -0.5){ bad = true; short += -bal[ch]; problems.push({month: r.month, day: r.day, text: ch + ': не хватает ' + usd(-bal[ch]) + ' на «' + r.x.name + '»'}); bal[ch] = 0; }
+      if (short > 0.5) bad = true;
+      out.push({type: 'out', r: r, after: bal[ch], bad: bad, via: via, short: short});
     }
     if (bal.Payoneer < minPay.v) minPay = {v: bal.Payoneer, month: r.month, day: r.day};
     snap[r.month] = JSON.parse(JSON.stringify(bal));
@@ -261,9 +263,29 @@ function persTable(month){
   return table([['Статья', ''], ['Сумма', 'r']], rows);
 }
 
+function acctCard(title, list, cls, extra){
+  let total = 0; const ul = h('ul', 'al');
+  list.forEach(function(a){
+    const u = toUsd(a.balance, a.cur); total += u;
+    ul.append(h('li', '', h('span', '', a.name), h('b', '', a.cur === 'USD' ? usd(u) : usd(u) + ' (' + money(a.balance, a.cur) + ')')));
+  });
+  return h('div', 'card ' + (cls || ''), h('div', 'l', title), h('div', 'v', usd(total)), ul, extra || null);
+}
 function pageSummary(){
   const md = model(), sim = simulate(), m = $('main'); m.textContent = '';
-  m.append(header('Сводка', 'Рабочие и личные деньги вместе · данные на ' + today.day + ' декабря'), cardsFor(md, 'all'));
+  const byG = function(g){ return D.accounts.filter(function(a){ return a.group === g; }).sort(function(x, y){ return x.order - y.order; }); };
+  const wk = byG('work'), pe = byG('personal'), sv = byG('savings');
+  const totalAll = md.liquidWork + md.liquidPers + md.persSav;
+  m.append(header('Сводка', 'Рабочие и личные деньги вместе · данные на ' + today.day + ' декабря'));
+  const tot = h('div', 'card', h('div', 'l', 'Всего на всех счетах'), h('div', 'v', usd(totalAll)), h('ul', 'al',
+    h('li', '', h('span', '', 'Рабочие'), h('b', '', usd(md.liquidWork))), h('li', '', h('span', '', 'Личные'), h('b', '', usd(md.liquidPers))), h('li', '', h('span', '', 'Копилка'), h('b', '', usd(md.persSav)))));
+  m.append(h('div', 'cards', acctCard('Рабочие счета', wk, 'hero'), acctCard('Личные счета', pe), acctCard('Копилка', sv), tot));
+  const cur = md.months[0], nxt = md.months[1];
+  m.append(h('div', 'cards',
+    card('Рабочие затраты впереди', usd(cur.wout), 'до конца ' + MG[cur.mo] + (nxt ? ' · в ' + MP[nxt.mo] + ' ещё ' + usd(nxt.wout) : '')),
+    card('Личные затраты впереди', usd(cur.pout), 'до конца ' + MG[cur.mo] + (nxt ? ' · в ' + MP[nxt.mo] + ' ещё ' + usd(nxt.pout) : '')),
+    card('Всего затрат впереди', usd(cur.wout + cur.pout), 'ещё ждём прихода: ' + usd(cur.inn)),
+    card('В копилку по итогам ' + MG[cur.mo], usd(cur.sweep), cur.sweep > 0 ? 'конец месяца ' + usd(cur.end) + ' − буфер ' + usd(cur.buf) + ' (компания ' + usd(BUF.work) + ' + личные ' + usd(BUF.personal) + ')' : 'до буфера не хватает ' + usd(-cur.gap), 'hero')));
   if (sim.problems.length) m.append(h('div', 'alert', h('b', '', 'Есть огрехи в платежах: ' + sim.problems.length + '. '), sim.problems.slice(0, 3).map(function(p){ return p.day + '-е ' + MG[p.month] + ': ' + p.text + '. '; }).join(''), ' Подробности в «Платёжном календаре».'));
   else m.append(h('div', 'ok', 'Огрехов в графике платежей не нашёл: на каждый платёж хватает денег на источнике.'));
   const grid = h('div', 'grid2');
@@ -283,12 +305,21 @@ function pageSummary(){
   ])));
   p3.append(h('p', 'note', 'Приход — клиенты и разовые долги. Остаток выше общего буфера каждый месяц уходит в копилку на квартиру. Если буфер ниже нормы, из копилки он не пополняется.'));
   m.append(p3);
-  const up = sim.out.filter(function(e){ return e.type === 'out'; }).slice(0, 6);
-  const p4 = panel('Ближайшие платежи');
-  p4.append(wrap(table([['Когда', ''], ['Что', ''], ['Источник', ''], ['Сумма', 'r']], up.map(function(e){
-    return tr([[(e.r.x.dayLabel || e.r.day) + ' ' + MG[e.r.month].slice(0, 3), 'day'], [e.r.x.name, ''], [e.r.ch, ''], ['−' + money(e.r.x.amount, e.r.x.cur), 'r out']], e.bad ? 'bad' : '');
-  }))));
-  m.append(p4);
+  const outs = sim.out.filter(function(e){ return e.type === 'out'; });
+  function status(e){
+    if (e.bad) return h('span', 'out', 'не хватает ' + usd(e.short || 0));
+    if (e.via && e.via.length) return h('span', 'ok2', 'хватит после перевода с ' + e.via.join(' + '));
+    return h('span', 'ok2', 'деньги на счёте есть');
+  }
+  [['Рабочие платежи', function(e){ return e.r.grp !== 'personal'; }], ['Личные платежи', function(e){ return e.r.grp === 'personal'; }]].forEach(function(g){
+    const up = outs.filter(g[1]).slice(0, 6), p = panel('Ближайшие ' + g[0].toLowerCase());
+    p.append(wrap(table([['Когда', ''], ['Что', ''], ['Источник', ''], ['Сумма', 'r'], ['Деньги к дате', '']], up.map(function(e){
+      return tr([[(e.r.x.dayLabel || e.r.day) + ' ' + MG[e.r.month].slice(0, 3), 'day'], [e.r.x.name, ''], [e.r.ch, ''], ['−' + money(e.r.x.amount, e.r.x.cur), 'r out'], [status(e), 'small']], e.bad ? 'bad' : '');
+    }))));
+    if (!up.length) p.append(h('p', 'note', 'Платежей впереди нет.'));
+    m.append(p);
+  });
+  m.append(h('p', 'note', 'Проверка учитывает остатки на счетах и порядок платежей: если на источнике не хватает, деньги переводятся с Payoneer (на Mono сначала с ФОП). Приход «до N» считаю пришедшим в день N.'));
 }
 
 function pageWork(){
