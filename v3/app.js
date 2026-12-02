@@ -298,7 +298,7 @@ function pageSummary(){
   const byG = function(A, g){ return A.filter(function(a){ return a.group === g; }).sort(function(x, y){ return x.order - y.order; }); };
   const U = function(l){ return l.reduce(function(t, a){ return t + toUsd(a.balance, a.cur); }, 0); };
   const dl = function(v){ return Math.abs(v) < 0.5 ? '—' : (v > 0 ? '+' : '−') + usd(Math.abs(v)); };
-  m.append(header('Сводка · начало и конец месяца', 'Версия 3 (черновик) · данные на ' + today.day + ' декабря'));
+  m.append(header('План · начало и конец месяца', 'Версия 3 (черновик) · данные на ' + today.day + ' декабря'));
   m.append(seg(md.months.map(function(x, i){ return [i, (i === 0 ? 'Текущий месяц · ' : 'Следующий (план) · ') + MN[x.mo]]; }), mi, function(v){ sumMi = v; }));
   const arows = [];
   [['work', 'Рабочие счета', 'hl'], ['personal', 'Личные счета', 'hl'], ['savings', 'Копилка', 'hl']].forEach(function(g){
@@ -406,7 +406,7 @@ function pageAccounts(){
   groups.forEach(function(g){
     const items = D.accounts.filter(function(a){ return a.group === g[0]; }).sort(function(a, b){ return a.order - b.order; });
     if (!items.length) return;
-    arows.push(tr([[g[1], '']].concat([['', ''], ['', ''], ['', '']]), 'grp'));
+    rows.push(tr([[g[1], '']].concat([['', ''], ['', ''], ['', '']]), 'grp'));
     let sum = 0;
     items.forEach(function(a){ const u = toUsd(a.balance, a.cur); sum += u; rows.push(tr([[a.name, ''], [a.note, 'small'], [money(a.balance, a.cur), 'r'], [usd(u), 'r']])); });
     rows.push(tr([['Итого ' + g[1].toLowerCase(), ''], ['', ''], ['', ''], [usd(sum), 'r']], 'tot')); total += sum;
@@ -545,10 +545,27 @@ function pageTasks(){
 }
 
 /* ---------- routing ---------- */
+/* Факт: заготовка. Показывает план месяца и фактические суммы, если они внесены в данные (поле actual). */
+function pageFact(){
+  const mo = curMonth, m = $('main'); m.textContent = '';
+  m.append(header('Факт', 'Что реально пришло и ушло · заготовка раздела', true));
+  const rows = allItems(mo).sort(function(a, b){ return a.day - b.day; });
+  let plan = 0, got = 0, n = 0;
+  const trs = rows.map(function(r){
+    const hasF = r.x.actual != null && !isNaN(r.x.actual), f = hasF ? toUsd(r.x.actual, r.x.cur) : null, sg = r.k === 'in' ? 1 : -1;
+    plan += sg * r.usd; if (hasF){ got += sg * f; n++; }
+    const dv = hasF ? f - r.usd : 0;
+    return tr([[h('div', '', r.x.name, h('div', 'small', (r.x.dayLabel || r.day) + ' · ' + r.ch)), ''], [(sg > 0 ? '+' : '−') + usd(r.usd), 'r'],
+      [hasF ? (sg > 0 ? '+' : '−') + usd(f) : '—', 'r ' + (hasF ? '' : 'small')], [hasF ? (Math.abs(dv) < 0.5 ? '0' : (dv > 0 ? '+' : '−') + usd(Math.abs(dv))) : '', 'r small']]);
+  });
+  m.append(h('div', 'cards', card('План месяца', usd(plan), 'приход − расход', 'hero'), card('Внесено фактов', String(n) + ' из ' + rows.length, 'операций с фактической суммой'), card('Факт по внесённым', usd(got), 'сумма внесённых операций')));
+  const p = panel('Операции ' + MN[mo], 'план и факт'); p.append(wrap(table([['Операция', ''], ['План', 'r'], ['Факт', 'r'], ['Отклонение', 'r']], trs)));
+  p.append(h('p', 'note', 'Заготовка. Здесь будет: фактические остатки на счетах и дата сверки с банком, фактические поступления и платежи по датам, просрочки клиентов, отклонения от плана и фактический курс. Сейчас факт появляется, когда вы называете сумму в чате и она вносится в данные.'));
+  m.append(p);
+}
 const PAGES = [
-  ['summary', 'Сводка', pageSummary, 'Обзор'], ['work', 'Рабочие', pageWork], ['personal', 'Личные', pagePersonal], ['accounts', 'Счета', pageAccounts],
-  ['paycal', 'Платёжный календарь', pagePayCal, 'Отчёты'], ['bva', 'План-факт', pageBVA], ['pl', 'P&L', pagePL], ['ar', 'Дебиторка и кредиторка', pageAR],
-  ['tasks', 'Задачи', pageTasks, 'Прочее']
+  ['summary', 'План', pageSummary, 'Обзор'], ['work', 'Рабочие', pageWork], ['accounts', 'Счета', pageAccounts],
+  ['fact', 'Факт', pageFact, 'Учёт']
 ];
 function route(){ const k = (location.hash || '').replace(/^#\/?/, ''); return PAGES.filter(function(p){ return p[0] === k; })[0] || PAGES[0]; }
 function renderNav(){
