@@ -271,39 +271,68 @@ function acctCard(title, list, cls, extra){
   });
   return h('div', 'card ' + (cls || ''), h('div', 'l', title), h('div', 'v', usd(total)), ul, extra || null);
 }
+let sumMi = 0, sumScope = 'all';
+function seg(opts, cur, set){
+  const box = h('div', 'pills');
+  opts.forEach(function(o){ const x = h('button', 'pill', o[1]); x.type = 'button'; x.setAttribute('aria-pressed', String(o[0] === cur)); x.addEventListener('click', function(){ set(o[0]); render(); }); box.append(x); });
+  return box;
+}
+/* плановые остатки по счетам на начало следующего месяца (после платежей и вывода излишка в копилку) */
+function projAccounts(md, sim, mi){
+  const r0 = md.months[0], snap = sim.snap[r0.mo] || sim.start, idMap = {payoneer: 'Payoneer', bybit: 'Bybit', fop: 'ФОП', tbc: 'TBC', mono: 'Mono'};
+  let sweep = r0.sweep;
+  return D.accounts.map(function(a){
+    const o = {id: a.id, name: a.name, group: a.group, cur: a.cur, order: a.order, balance: a.balance};
+    if (mi === 0) return o;
+    if (idMap[a.id]){ let u = snap[idMap[a.id]]; if (a.id === 'payoneer'){ const t = Math.min(sweep, u); u -= t; sweep -= t; } o.balance = a.cur === 'UAH' ? u * rates.uahPerUsd : a.cur === 'EUR' ? u / rates.usdPerEur : u; }
+    return o;
+  }).map(function(o){ if (mi && o.id === 'bof_apt') o.balance += md.months[0].sweep; return o; });
+}
 function pageSummary(){
   const md = model(), sim = simulate(), m = $('main'); m.textContent = '';
-  const byG = function(g){ return D.accounts.filter(function(a){ return a.group === g; }).sort(function(x, y){ return x.order - y.order; }); };
-  const wk = byG('work'), pe = byG('personal'), sv = byG('savings');
-  const totalAll = md.liquidWork + md.liquidPers + md.persSav;
+  const mi = Math.min(sumMi, md.months.length - 1), cur = md.months[mi], r0 = md.months[0];
+  const accs = projAccounts(md, sim, mi);
+  const byG = function(g){ return accs.filter(function(a){ return a.group === g; }).sort(function(x, y){ return x.order - y.order; }); };
+  const wk = byG('work'), pe = byG('personal'), sv = byG('savings'), sumU = function(l){ return l.reduce(function(t, a){ return t + toUsd(a.balance, a.cur); }, 0); };
+  const when = mi === 0 ? 'сейчас' : 'план на начало ' + MG[cur.mo].replace(/^(\d+ )?/, '');
   m.append(header('Сводка', 'Рабочие и личные деньги вместе · данные на ' + today.day + ' декабря'));
-  const tot = h('div', 'card', h('div', 'l', 'Всего на всех счетах'), h('div', 'v', usd(totalAll)), h('ul', 'al',
-    h('li', '', h('span', '', 'Рабочие'), h('b', '', usd(md.liquidWork))), h('li', '', h('span', '', 'Личные'), h('b', '', usd(md.liquidPers))), h('li', '', h('span', '', 'Копилка'), h('b', '', usd(md.persSav)))));
-  m.append(h('div', 'cards', acctCard('Рабочие счета', wk, 'hero'), acctCard('Личные счета', pe), acctCard('Копилка', sv), tot));
-  const cur = md.months[0], nxt = md.months[1];
+  m.append(seg(md.months.map(function(x, i){ return [i, (i === 0 ? 'Текущий месяц · ' : 'Следующий (план) · ') + MN[x.mo]]; }), mi, function(v){ sumMi = v; }));
+  const tot = h('div', 'card', h('div', 'l', 'Всего на всех счетах · ' + when), h('div', 'v', usd(sumU(accs))), h('ul', 'al',
+    h('li', '', h('span', '', 'Рабочие'), h('b', '', usd(sumU(wk)))), h('li', '', h('span', '', 'Личные'), h('b', '', usd(sumU(pe)))), h('li', '', h('span', '', 'Копилка'), h('b', '', usd(sumU(sv))))));
+  m.append(h('div', 'cards', acctCard('Рабочие счета · ' + when, wk, 'hero'), acctCard('Личные счета · ' + when, pe), acctCard('Копилка · ' + when, sv), tot));
   m.append(h('div', 'cards',
-    card('Рабочие затраты впереди', usd(cur.wout), 'до конца ' + MG[cur.mo] + (nxt ? ' · в ' + MP[nxt.mo] + ' ещё ' + usd(nxt.wout) : '')),
-    card('Личные затраты впереди', usd(cur.pout), 'до конца ' + MG[cur.mo] + (nxt ? ' · в ' + MP[nxt.mo] + ' ещё ' + usd(nxt.pout) : '')),
-    card('Всего затрат впереди', usd(cur.wout + cur.pout), 'ещё ждём прихода: ' + usd(cur.inn)),
+    card(mi === 0 ? 'Рабочие затраты впереди' : 'Рабочие затраты', usd(cur.wout), mi === 0 ? 'до конца ' + MG[cur.mo] : 'за ' + MN[cur.mo].toLowerCase() + ' (план)'),
+    card(mi === 0 ? 'Личные затраты впереди' : 'Личные затраты', usd(cur.pout), mi === 0 ? 'до конца ' + MG[cur.mo] : 'за ' + MN[cur.mo].toLowerCase() + ' (план)'),
+    card(mi === 0 ? 'Всего затрат впереди' : 'Всего затрат', usd(cur.wout + cur.pout), 'ещё ждём прихода: ' + usd(cur.inn)),
     card('В копилку по итогам ' + MG[cur.mo], usd(cur.sweep), cur.sweep > 0 ? 'конец месяца ' + usd(cur.end) + ' − буфер ' + usd(cur.buf) + ' (компания ' + usd(BUF.work) + ' + личные ' + usd(BUF.personal) + ')' : 'до буфера не хватает ' + usd(-cur.gap), 'hero')));
   if (sim.problems.length) m.append(h('div', 'alert', h('b', '', 'Есть огрехи в платежах: ' + sim.problems.length + '. '), sim.problems.slice(0, 3).map(function(p){ return p.day + '-е ' + MG[p.month] + ': ' + p.text + '. '; }).join(''), ' Подробности в «Платёжном календаре».'));
   else m.append(h('div', 'ok', 'Огрехов в графике платежей не нашёл: на каждый платёж хватает денег на источнике.'));
-  const grid = h('div', 'grid2');
-  const p1 = panel('Приход и расход по месяцам'); p1.append(barChart(md)); p1.append(legend([['Приход', '#17b981'], ['Расход (компания + личные)', '#7fdfef']])); grid.append(p1);
-  const cm = md.months.filter(function(x){ return x.mo === curMonth; })[0] || md.months[0];
-  const p2 = panel('Куда уходят деньги', MN[cm.mo]);
-  p2.append(donut([{l: 'Компания', v: cm.wout, c: GCOL.company}, {l: 'Базовые', v: cm.pt.base, c: GCOL.base}, {l: 'Дети', v: cm.pt.kids, c: GCOL.kids}, {l: 'Допы', v: cm.pt.extra, c: GCOL.extra}]));
-  grid.append(p2); m.append(grid);
   const p3 = panel('Прогноз по месяцам', 'USD');
+  p3.append(seg([['all', 'Все'], ['personal', 'Личные'], ['work', 'Рабочие']], sumScope, function(v){ sumScope = v; }));
   const cols = [['', '']]; md.months.forEach(function(r){ cols.push([MN[r.mo], 'r']); });
-  const L = function(label, get, cls, sign, rc){ const cells = [[label, '']]; md.months.forEach(function(r){ cells.push([(sign || '') + usd(get(r)), 'r ' + (cls || '')]); }); return tr(cells, rc); };
-  p3.append(wrap(table(cols, [
+  const L = function(label, get, cls, sign, rc){ const cells = [[label, '']]; md.months.forEach(function(r, i){ cells.push([(sign || '') + usd(get(r, i)), 'r ' + (cls || '')]); }); return tr(cells, rc); };
+  /* раздельный расчёт: личные расходы покрываются выплатой из рабочих денег ровно на недостающую сумму */
+  const sc = []; let sw = md.liquidWork, sp = md.liquidPers;
+  md.months.forEach(function(r){
+    const top = Math.max(0, r.pout - sp), wEnd = sw + r.inn - r.wout - top, pEnd = sp + top - r.pout;
+    sc.push({sw: sw, sp: sp, top: top, wEnd: wEnd, pEnd: pEnd}); sw = wEnd - r.sweep; sp = pEnd;
+  });
+  let rows;
+  if (sumScope === 'work') rows = [
+    L('Деньги на начало месяца', function(r, i){ return sc[i].sw; }), L('Приход', function(r){ return r.inn; }, 'in', '+'),
+    L('Расходы компании', function(r){ return r.wout; }, 'out', '−'), L('Выплата на личные расходы', function(r, i){ return sc[i].top; }, 'out', '−'),
+    L('Остаток на конец месяца', function(r, i){ return sc[i].wEnd; }, '', '', 'tot'), L('Уходит в копилку на квартиру', function(r){ return r.sweep; }, '', '', 'hl')];
+  else if (sumScope === 'personal') rows = [
+    L('Деньги на начало месяца', function(r, i){ return sc[i].sp; }), L('Пополнение из рабочих денег', function(r, i){ return sc[i].top; }, 'in', '+'),
+    L('Личные расходы', function(r){ return r.pout; }, 'out', '−'), L('Остаток на конец месяца', function(r, i){ return sc[i].pEnd; }, '', '', 'tot'),
+    L('Нужный буфер личных', function(){ return BUF.personal; }), L('Не хватает до буфера', function(r, i){ return Math.max(0, BUF.personal - sc[i].pEnd); }, 'out', '', 'hl')];
+  else rows = [
     L('Старт месяца', function(r){ return r.start; }), L('Приход', function(r){ return r.inn; }, 'in', '+'),
     L('Расходы компании', function(r){ return r.wout; }, 'out', '−'), L('Личные расходы', function(r){ return r.pout; }, 'out', '−'),
     L('Конец месяца', function(r){ return r.end; }, '', '', 'tot'), L('Общий буфер', function(r){ return r.buf; }),
-    L('Уходит в копилку на квартиру', function(r){ return r.sweep; }, '', '', 'hl'), L('Копилка после месяца', function(r){ return r.apt; })
-  ])));
-  p3.append(h('p', 'note', 'Приход — клиенты и разовые долги. Остаток выше общего буфера каждый месяц уходит в копилку на квартиру. Если буфер ниже нормы, из копилки он не пополняется.'));
+    L('Уходит в копилку на квартиру', function(r){ return r.sweep; }, '', '', 'hl'), L('Копилка после месяца', function(r){ return r.apt; })];
+  p3.append(wrap(table(cols, rows)));
+  p3.append(h('p', 'note', sumScope === 'all' ? 'Приход — клиенты и разовые долги. Остаток выше общего буфера каждый месяц уходит в копилку на квартиру. Если буфер ниже нормы, из копилки он не пополняется.' : 'Деньги компании и личные делятся так: личные счета (TBC, Mono) показаны как есть, а недостающее на личные расходы выплачивается из рабочих денег. Сумма двух таблиц равна таблице «Все». В копилку излишек уходит из рабочих денег.'));
   m.append(p3);
   const outs = sim.out.filter(function(e){ return e.type === 'out'; });
   function status(e){

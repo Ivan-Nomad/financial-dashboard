@@ -115,3 +115,5 @@ tr.bad td{background:var(--bad-soft)}
 .card ul.al li{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
 .card ul.al b{font-weight:600;white-space:nowrap}
 .ok2{color:var(--good)}
+main > .pills{margin:0 0 14px}
+.panel > .pills{margin:10px 0 12px}
