@@ -1,4 +1,4 @@
-// Encrypts ../data/data.json (kept OUTSIDE the repo) into site/data.enc.
+// Encrypts finance/data/data.json into data.enc (the public site publishes only the encrypted file).
 // Password is read from the FINANCE_PW env var or from ~/.claude/finance_password (never printed).
 import { webcrypto as crypto } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = process.argv[2] || join(homedir(), 'Documents/Finance/data/data.json');
+const src = process.argv[2] || join(here, '..', '..', 'data', 'data.json');
 const dst = process.argv[3] || join(here, '..', 'data.enc');
 const pwFile = join(homedir(), '.claude/finance_password');
 let pw = process.env.FINANCE_PW || (existsSync(pwFile) ? readFileSync(pwFile, 'utf8').replace(/\r?\n$/, '') : '');
