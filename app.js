@@ -170,7 +170,7 @@ function monthPills(on){
   const box = h('div', 'pills');
   MONTHS.forEach(function(m){
     const b = h('button', 'pill', MN[m]); b.type = 'button'; b.setAttribute('aria-pressed', String(m === curMonth));
-    b.addEventListener('click', function(){ curMonth = m; render(); }); box.append(b);
+    b.addEventListener('click', function(){ curMonth = m; render(true); }); box.append(b);
   });
   return box;
 }
@@ -274,19 +274,20 @@ function acctCard(title, list, cls, extra){
 let sumMi = 0, sumScope = 'all';
 function seg(opts, cur, set){
   const box = h('div', 'pills');
-  opts.forEach(function(o){ const x = h('button', 'pill', o[1]); x.type = 'button'; x.setAttribute('aria-pressed', String(o[0] === cur)); x.addEventListener('click', function(){ set(o[0]); render(); }); box.append(x); });
+  opts.forEach(function(o){ const x = h('button', 'pill', o[1]); x.type = 'button'; x.setAttribute('aria-pressed', String(o[0] === cur)); x.addEventListener('click', function(){ set(o[0]); render(true); }); box.append(x); });
   return box;
 }
-/* плановые остатки по счетам на начало следующего месяца (после платежей и вывода излишка в копилку) */
+/* плановые остатки по счетам на КОНЕЦ выбранного месяца (после платежей и вывода излишка в копилку) */
 function projAccounts(md, sim, mi){
-  const r0 = md.months[0], snap = sim.snap[r0.mo] || sim.start, idMap = {payoneer: 'Payoneer', bybit: 'Bybit', fop: 'ФОП', tbc: 'TBC', mono: 'Mono'};
-  let sweep = r0.sweep;
+  const snap = sim.snap[md.months[mi].mo] || sim.start, idMap = {payoneer: 'Payoneer', bybit: 'Bybit', fop: 'ФОП', tbc: 'TBC', mono: 'Mono'};
+  let sweep = 0; md.months.forEach(function(r, i){ if (i <= mi) sweep += r.sweep; });
+  const apt = sweep;
   return D.accounts.map(function(a){
     const o = {id: a.id, name: a.name, group: a.group, cur: a.cur, order: a.order, balance: a.balance};
-    if (mi === 0) return o;
     if (idMap[a.id]){ let u = snap[idMap[a.id]]; if (a.id === 'payoneer'){ const t = Math.min(sweep, u); u -= t; sweep -= t; } o.balance = a.cur === 'UAH' ? u * rates.uahPerUsd : a.cur === 'EUR' ? u / rates.usdPerEur : u; }
+    if (o.id === 'bof_apt') o.balance += apt;
     return o;
-  }).map(function(o){ if (mi && o.id === 'bof_apt') o.balance += md.months[0].sweep; return o; });
+  });
 }
 function pageSummary(){
   const md = model(), sim = simulate(), m = $('main'); m.textContent = '';
@@ -294,7 +295,7 @@ function pageSummary(){
   const accs = projAccounts(md, sim, mi);
   const byG = function(g){ return accs.filter(function(a){ return a.group === g; }).sort(function(x, y){ return x.order - y.order; }); };
   const wk = byG('work'), pe = byG('personal'), sv = byG('savings'), sumU = function(l){ return l.reduce(function(t, a){ return t + toUsd(a.balance, a.cur); }, 0); };
-  const when = mi === 0 ? 'сейчас' : 'план на начало ' + MG[cur.mo].replace(/^(\d+ )?/, '');
+  const when = 'прогноз на конец ' + MG[cur.mo];
   m.append(header('Сводка', 'Рабочие и личные деньги вместе · данные на ' + today.day + ' декабря'));
   m.append(seg(md.months.map(function(x, i){ return [i, (i === 0 ? 'Текущий месяц · ' : 'Следующий (план) · ') + MN[x.mo]]; }), mi, function(v){ sumMi = v; }));
   const tot = h('div', 'card', h('div', 'l', 'Всего на всех счетах · ' + when), h('div', 'v', usd(sumU(accs))), h('ul', 'al',
@@ -541,7 +542,7 @@ function renderNav(){
   });
   nav.append(h('div', 'foot', 'Данные на ' + today.day + ' декабря 2026. Курс ' + rates.uahPerUsd + ' грн/$.'));
 }
-function render(){ renderNav(); route()[2](); window.scrollTo(0, 0); }
+function render(keep){ const y = window.scrollY; renderNav(); route()[2](); window.scrollTo(0, keep === true ? y : 0); }
 window.addEventListener('hashchange', function(){ if (D) render(); });
 
 /* ---------- unlock ---------- */
